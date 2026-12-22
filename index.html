@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="Trening">
-<meta name="theme-color" content="#242a26">
+<meta name="theme-color" content="#4a1f2a">
 <title>Trening</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
@@ -14,6 +14,11 @@
 </head>
 <body>
 <main id="view"></main>
+<nav id="nav" hidden>
+  <button type="button" data-go="today"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5" class="f"/></svg>I DAG</button>
+  <button type="button" data-go="calendar"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>KALENDER</button>
+  <button type="button" data-go="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8" class="f"/><circle cx="12" cy="12" r="1.8" class="f"/><circle cx="19" cy="12" r="1.8" class="f"/></svg>MER</button>
+</nav>
 <dialog id="sheet"></dialog>
 <script src="program.js"></script>
 <script src="plan.js"></script>

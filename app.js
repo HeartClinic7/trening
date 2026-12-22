@@ -1,7 +1,4 @@
 const KEY = 'trening-v1';
-// Øvelser med tegninger. 'still' har bare én stilling.
-const FIGURES = { squat: 'squat', 'pause-squat': 'squat', 'push-up': 'push-up', 'row-band': 'row-band', 'mountain-climber': 'mountain-climber',
-  'glute-bridge': 'glute-bridge', plank: 'still:plank', 'hammer-curl': 'hammer-curl', 'tricep-extension': 'tricep-extension', 'dead-bug': 'dead-bug', 'cat-cow': 'cat-cow' };
 let db = prepare(load(), dayKey(new Date()));
 let view = db.active ? 'session' : 'today';
 let ticker = null, audio = null, wake = null;
@@ -24,7 +21,7 @@ function el(tag, props = {}, ...kids) {
   return n;
 }
 const div = (className, ...kids) => el('div', { className }, ...kids);
-const btn = (text, onclick, className = 'pill out', label) => {
+const btn = (text, onclick, className = '', label) => {
   const b = el('button', { type: 'button', textContent: text, className, onclick });
   if (label) b.ariaLabel = label;
   return b;
@@ -56,7 +53,7 @@ function newDraft() {
   const prev = earlier || previous(e.id, step.setIndex);
   a.draft = {
     reps: prev && prev.actualReps !== null ? prev.actualReps : e.repMin,
-    resistance: prev ? prev.resistance : null, rir: null, notes: '', side: 0
+    resistance: null, rir: null, notes: '', side: 0
   };
   a.work = null;
 }
@@ -154,36 +151,75 @@ async function keepAwake(on) {
   } catch (e) { wake = null; }
 }
 
-// ---------- Figur og nedtelling ----------
-function figure(e, small) {
-  let name = FIGURES[e.id];
-  if (!name) return null;
-  const still = name.startsWith('still:');
-  name = name.replace('still:', '');
-  const img = (pose, cls) => el('img', { src: 'img/' + name + '-' + pose + '.png', alt: '', className: cls });
-  const box = div('figure' + (small ? ' small' : ''), ...(still ? [img('end', '')] : [img('start', 'from'), img('end', 'to')]));
-  // Holder takten når skjermen tegnes på nytt
-  box.style.setProperty('--phase', -(performance.now() % 3600) + 'ms');
-  return box;
+// ---------- Byggeklosser ----------
+// Knapper med iPhones bryter inni, så et ekte trykk gir et lite dunk der det støttes
+function tap(text, fn, className = 'btn', label) {
+  const input = el('input', { type: 'checkbox', onchange: fn });
+  input.setAttribute('switch', '');
+  if (label) input.ariaLabel = label;
+  return el('label', { className }, text, input);
 }
-function breath(frac, big, small) {
-  const box = div('breath', div('disc'), el('span', { className: 'big', textContent: big }), el('span', { className: 'unit', textContent: small }));
-  setLeft(box, frac);
-  return box;
+const icon = (text, onclick, label) => btn(text, onclick, 'icon', label);
+const bar = (left, title, right) => div('bar', left || el('span', { className: 'icon' }), title, right || el('span', { className: 'icon' }));
+const info = (l1, v1, l2, v2) => div('info',
+  div('', el('small', { textContent: l1 }), el('b', { textContent: v1 })),
+  div('', el('small', { textContent: l2 || '' }), el('b', { textContent: v2 || '' })));
+const segments = (done, total) => div('seg', ...Array.from({ length: total }, (_, i) => el('i', { className: i < done ? 'done' : '' })));
+const svgNode = (tag, attrs = {}) => {
+  const n = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  return n;
+};
+// Stort loddrett navn og stort tall som deler topp og bunn
+function hero(name, value) {
+  const svg = svgNode('svg', { viewBox: '0 0 334 344', preserveAspectRatio: 'xMidYMax meet', role: 'img', class: 'hero' });
+  svg.setAttribute('aria-label', name + ' ' + value);
+  const nameGroup = svgNode('g', { class: 'nm' }), title = svgNode('text', { class: 'name', 'font-size': 88 });
+  title.textContent = name.toUpperCase();
+  const roll = svgNode('g', { class: 'roll' }), num = svgNode('text', { class: 'num', y: 344, 'font-size': 480 });
+  nameGroup.append(title); roll.append(num); svg.append(nameGroup, roll);
+  setNumber(svg, value);
+  return svg;
 }
-function setLeft(box, frac) {
-  box.style.setProperty('--left', Math.max(0, Math.min(1, frac)));
+function setNumber(svg, value) {
+  const t = svg.querySelector('.num'), text = String(value);
+  t.textContent = text;
+  if (text.length > 1) {
+    t.setAttribute('x', 82); t.setAttribute('textLength', 252);
+    t.setAttribute('lengthAdjust', 'spacingAndGlyphs'); t.setAttribute('text-anchor', 'start');
+  } else {
+    t.setAttribute('x', 208); t.removeAttribute('textLength'); t.setAttribute('text-anchor', 'middle');
+  }
 }
-// Sirkelen og streken oppdateres for hver skjermoppdatering, så de beveger seg jevnt
+// Må kjøres når teksten står på skjermen. Lange navn får mindre skrift.
+function fit(screen) {
+  const t = screen.querySelector('.hero .name');
+  if (!t) return;
+  const length = t.getComputedTextLength() || 300;
+  if (length > 342) t.setAttribute('font-size', 88 * 342 / length);
+  t.setAttribute('textLength', 342);
+  t.setAttribute('lengthAdjust', 'spacingAndGlyphs');
+  t.setAttribute('transform', 'translate(58 344) rotate(-90)');
+}
+const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function rollIn(node, direction) {
+  if (!node.animate || still()) return;
+  node.animate([{ transform: `translateY(${22 * direction}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }],
+    { duration: 240, easing: 'cubic-bezier(.2,.8,.3,1)' });
+}
+const seconds = n => n < 60 ? n : clock(n);
+
+// ---------- Nedtelling ----------
+let current = null;
+// Streken oppdateres for hver skjermoppdatering, så den beveger seg jevnt
 function animate() {
   const a = act(), t = a && (a.rest || a.work);
-  const box = t && document.querySelector('[data-timer]');
-  if (box) setLeft(box, (t.end - Date.now()) / 1000 / t.total);
+  const line = t && current && current.node.querySelector('.line i');
+  if (line) line.style.transform = `scaleX(${Math.max(0, Math.min(1, (t.end - Date.now()) / 1000 / t.total))})`;
   requestAnimationFrame(animate);
 }
 function tick() {
-  const a = act();
-  const t = a && (a.rest || a.work);
+  const a = act(), t = a && (a.rest || a.work);
   if (!t) return;
   const left = Math.ceil((t.end - Date.now()) / 1000);
   if (left <= 0) {
@@ -191,71 +227,51 @@ function tick() {
     if (a.rest) endRest(); else endWork(true);
     return;
   }
-  const big = document.querySelector('[data-timer] .big');
-  if (big) big.textContent = clock(left);
+  const svg = current && current.node.querySelector('[data-timer]');
+  if (svg && svg.querySelector('.num').textContent !== String(seconds(left))) {
+    setNumber(svg, seconds(left));
+    rollIn(svg.querySelector('.roll'), 1);
+  }
 }
 
-// ---------- Skjermer ----------
-// Tegningen som møter deg på forsiden, per økt
-const COVER = { a: 'push-up', b: 'dead-bug', c: 'mountain-climber', m: 'cat-cow' };
-const picture = name => el('img', { src: 'img/' + name + '.png', alt: '' });
-
+// ---------- Forsiden ----------
 function today() {
   const now = new Date(), key = dayKey(now);
   const week = weekDays(db, mondayOf(key), key, isFull);
   const day = week.find(d => d.key === key);
   const next = ROUTINES.find(r => r.id === (day.status === 'planned' ? day.routineId : nextRoutine(db)));
-  const status = { done: 'Gjennomført i dag. Neste:', partial: 'Delvis gjennomført. Neste:', skipped: 'Hoppet over i dag. Neste:',
-    optional: 'Mobilitetsdag. Neste hovedøkt:', rest: 'Hviledag. Neste økt:' }[day.status];
   const running = act() && act().session.routineSnapshot;
   const shown = running ? ROUTINES.find(r => r.id === act().session.routineId) : next;
-  const name = running ? running.name : next.name;
-  const date = fmtDate(now);
-  const dots = div('dots', ...week.map(d => el('i', {
-    className: d.status === 'done' || d.status === 'partial' ? 'done' : d.key === key ? 'now' : '' })));
-  dots.ariaLabel = 'Denne uken: ' + week.filter(d => d.status === 'done' || d.status === 'partial').length + ' dager trent';
-  dots.role = 'img';
-  return [
-    div('hero',
-      div('muted', date[0].toUpperCase() + date.slice(1)),
-      !running && status && div('muted status-line', status),
-      el('h1', { textContent: name, className: 'giant' + (name.length > 7 ? ' long' : '') }),
-      div('muted', shown.subtitle + ' · ' + shown.estimatedMinutes + ' min'),
-      !running && btn('Bytt økt', chooseSheet, 'link')),
-    div('middle', div('figure cover', picture(COVER[shown.id] + (shown.id === 'm' ? '-end' : '-start')))),
-    dots,
-    running ? btn('Fortsett', () => { view = 'session'; render(); }, 'go')
-      : btn('Start', () => startSession(next.id), 'go', 'Start ' + next.name)
-  ];
+  const status = { done: 'GJENNOMFØRT · NESTE', partial: 'DELVIS · NESTE', skipped: 'HOPPET OVER · NESTE',
+    optional: 'MOBILITETSDAG · NESTE', rest: 'HVILEDAG · NESTE' }[day.status];
+  const date = fmtDate(now).toUpperCase();
+  const trained = d => d.status === 'done' || d.status === 'partial';
+  const strip = el('button', { type: 'button', className: 'week', onclick: () => show('calendar') },
+    ...week.map((d, i) => el('span', { textContent: 'MTOTFLS'[i], className: (trained(d) ? 'done ' : '') + (d.key === key ? 'now' : '') })));
+  strip.ariaLabel = 'Denne uken: ' + week.filter(trained).length + ' dager trent. Åpne kalenderen';
+  return { tone: 'work', parts: [
+    div('bar', el('span', { textContent: date })),
+    hero((running || next).name, shown.estimatedMinutes),
+    div('line'),
+    info(running ? 'PÅGÅR' : status || 'TYPE', shown.subtitle, 'VARIGHET', 'minutter'),
+    strip,
+    !running && div('keys', btn('BYTT ØKT', chooseSheet, 'btn text')),
+    running ? tap('FORTSETT', () => show('session'), 'btn go') : tap('START', () => startSession(next.id), 'btn go', 'Start ' + next.name)
+  ] };
 }
-
 function chooseSheet() {
-  const sheet = document.getElementById('sheet');
-  const start = (id, short) => () => { sheet.close(); startSession(id, short); };
-  sheet.replaceChildren(
-    el('h3', { textContent: 'Velg økt', tabIndex: -1, autofocus: true }),
-    div('three', ...ROUTINES.filter(r => !r.optional).map(r => btn(r.name, start(r.id)))),
-    div('muted', 'Mobilitet. Velg den korte hvis du er sliten eller støl.'),
-    div('two', btn('Komplett', start('m')), btn('Kun mobilitet', start('m', true))),
-    btn('Lukk', () => sheet.close(), 'link'));
-  sheet.showModal();
+  const pick = (title, sub, id, short) => listRow(title, sub, () => { closeSheet(); startSession(id, short); });
+  openSheetWith([
+    ...ROUTINES.filter(r => !r.optional).map(r => pick(r.name, r.subtitle + ' · ' + r.estimatedMinutes + ' min', r.id)),
+    pick('Mobilitet', 'Komplett', 'm'),
+    pick('Kun mobilitet', 'Kort, når du er sliten eller støl', 'm', true)
+  ]);
 }
 
-function head(title) {
-  return div('top',
-    btn('✕', () => { view = 'today'; render(); }, 'plain', 'Til forsiden'),
-    div('muted', title),
-    btn('⋯', openSheet, 'plain', 'Flere valg'));
+// ---------- Økten ----------
+function head(name) {
+  return bar(icon('✕', () => show('today'), 'Til forsiden'), el('span', { textContent: name.toUpperCase() }), icon('⋯', openSheet, 'Flere valg'));
 }
-function progress(done, total) {
-  const bar = el('i');
-  bar.style.width = done / total * 100 + '%';
-  return div('progress', bar);
-}
-function adjust(less, more, lessText, moreText, what) {
-  return div('adjust', btn(lessText, less, 'circle', 'Mindre ' + what), btn(moreText, more, 'circle', 'Mer ' + what));
-}
-
 function session() {
   const a = act();
   if (a.rest && a.rest.end <= Date.now()) a.rest = null;
@@ -264,99 +280,112 @@ function session() {
   const e = step.e, d = a.draft;
 
   if (a.rest) {
-    const left = Math.ceil((a.rest.end - Date.now()) / 1000);
-    const circle = breath((a.rest.end - Date.now()) / 1000 / a.rest.total, clock(left), 'av ' + a.rest.total + ' s');
-    circle.dataset.timer = '';
-    return [
-      head('Pause'), progress(a.pos, all.length),
-      div('title', el('h2', { textContent: 'Pust ut' }), div('muted', a.rest.after + ' lagret')),
-      div('middle', circle),
-      div('next', figure(e, true), div('', div('muted', 'Neste'), el('b', { textContent: e.displayName }), div('muted', targetText(e)))),
-      adjust(() => addRest(-10), () => addRest(10), '−10', '+10', 'pause'),
-      btn('Videre', endRest, 'go')
-    ];
+    const svg = hero('Pust ut', seconds(Math.ceil((a.rest.end - Date.now()) / 1000)));
+    svg.dataset.timer = '';
+    return { tone: 'light', key: 'rest' + a.pos, parts: [
+      head(name), segments(a.pos, all.length), svg,
+      div('line timer', el('i')),
+      info('NESTE', e.displayName, 'MÅL', targetText(e)),
+      div('keys', tap('−10', () => addRest(-10), 'btn', 'Kortere pause'), tap('+10', () => addRest(10), 'btn', 'Lengre pause')),
+      tap('VIDERE', endRest, 'btn go')
+    ] };
   }
 
-  const where = step.circuit
-    ? `${name} · runde ${step.roundIndex + 1} av ${step.rounds}`
-    : `${name} · sett ${step.setIndex + 1} av ${e.sets}`;
-  const prev = previous(e.id, step.setIndex);
-  const last = !prev ? 'Første gang' : 'Sist ' + (e.trackingType === 'duration' ? prev.actualDurationSeconds + ' s' : prev.actualReps) + (prev.resistance ? ' · ' + prev.resistance : '');
-  const parts = [
-    head(where), progress(a.pos, all.length),
-    div('title',
-      el('h2', { textContent: e.displayName }),
-      div('muted', last + ' · mål ' + targetText(e) + (e.targetOrigin === 'suggested' ? ' (forslag)' : '')),
-      e.instructions && div('note', e.instructions))
-  ];
-  const art = figure(e);
   const isTime = e.trackingType === 'duration';
-  const side = isTime && sideMode(e) === 'per_side' ? (d.side ? 'side 2 av 2' : 'side 1 av 2') : null;
-  const left = a.work ? Math.max(0, Math.ceil((a.work.end - Date.now()) / 1000)) : e.durationSeconds;
-  const count = div(isTime ? 'count time' : 'count', el('span', { className: 'big', textContent: isTime ? clock(left) : d.reps }),
-    el('span', { className: 'unit', textContent: isTime ? side || 'tid' : 'repetisjoner' }));
-  if (a.work) {
-    count.dataset.timer = '';
-    count.append(div('workbar', el('i')));
-    setLeft(count, (a.work.end - Date.now()) / 1000 / a.work.total);
-  }
-  parts.push(div('middle', art, count));
-  if (sideMode(e) === 'unclear') parts.push(btn('Per side eller totalt? Velg', openSheet, 'link'));
-  if (e.equipment === 'band') parts.push(btn('Strikk: ' + (d.resistance || 'ikke valgt'), openSheet, 'link'));
-  if (isTime) {
-    parts.push(a.work ? btn('Ferdig nå', () => endWork(false), 'go') : btn('Start ' + e.durationSeconds + ' s', startWork, 'go'));
-  } else {
-    const change = n => () => { d.reps = Math.max(0, d.reps + n); save(); render(); };
-    parts.push(adjust(change(-1), change(1), '−', '+', 'repetisjoner'),
-      btn('Ferdig', () => { beepReady(); completeStep('done'); }, 'go'));
-  }
-  return parts;
+  const prev = previous(e.id, step.setIndex);
+  const last = !prev ? 'Første gang' : isTime ? prev.actualDurationSeconds + ' s' : prev.actualReps + ' reps';
+  const perSide = isTime && sideMode(e) === 'per_side';
+  const value = isTime ? seconds(a.work ? Math.max(0, Math.ceil((a.work.end - Date.now()) / 1000)) : e.durationSeconds) : d.reps;
+  const svg = hero(e.displayName.replace(/\s*\(.*\)$/, ''), value);
+  if (a.work) svg.dataset.timer = '';
+  const change = n => () => { d.reps = Math.max(0, d.reps + n); save(); render(); };
+  return { tone: 'work', key: 'work' + a.pos + '-' + d.side, parts: [
+    head(name), segments(a.pos, all.length), svg,
+    div('line' + (a.work ? ' timer' : ''), a.work && el('i')),
+    info(perSide ? 'SIDE ' + (d.side + 1) + ' AV 2' : 'SIST', last, e.targetOrigin === 'suggested' ? 'MÅL (FORSLAG)' : 'MÅL', targetText(e)),
+    e.instructions && div('note', e.instructions),
+    !isTime && div('keys', tap('−', change(-1), 'btn', 'Færre repetisjoner'), tap('+', change(1), 'btn', 'Flere repetisjoner')),
+    !isTime ? tap('FERDIG', () => { beepReady(); completeStep('done'); }, 'btn go')
+      : a.work ? tap('FERDIG NÅ', () => endWork(false), 'btn go') : tap('START', startWork, 'btn go', 'Start ' + e.durationSeconds + ' sekunder')
+  ] };
 }
-
 function summary() {
   const s = act().session;
   if (!s.endTime) { s.endTime = Date.now(); save(); }
   const done = s.setLogs.filter(l => l.status === 'done').length;
   const total = steps().length;
-  const name = s.routineSnapshot.name;
-  const [title, sub] = !done ? ['Avsluttet', 'Ingen sett registrert']
-    : done < total ? ['Bra jobbet', name + ' · ' + (total - done) + ' sett ikke gjort']
-    : ['Sterkt jobba', name + ' er fullført'];
-  return [
-    div('hero', el('h2', { textContent: title }), div('muted', sub)),
-    div('middle',
-      done > 0 && div('figure victory', picture('seier')),
-      div('count',
-        el('span', { className: 'big', textContent: Math.max(1, Math.round((s.endTime - s.startTime) / 60000)) }),
-        el('span', { className: 'unit', textContent: 'minutter · ' + (done < total ? done + ' av ' + total : done) + ' sett' }))),
-    btn(done ? 'Lagre økten' : 'Lukk uten å lagre', saveSession, 'go'),
-    s.setLogs.length > 0 && btn('Angre siste sett', () => { s.endTime = null; undo(); }, 'link')
-  ];
+  return { tone: 'light', key: 'summary', parts: [
+    div('bar', el('span', { textContent: s.routineSnapshot.name.toUpperCase() }), el('span', { textContent: !done ? 'AVSLUTTET' : done < total ? 'DELVIS' : 'FULLFØRT' })),
+    segments(done, total),
+    hero('Ferdig', Math.max(1, Math.round((s.endTime - s.startTime) / 60000))),
+    div('line'),
+    info(!done ? 'VARIGHET' : done < total ? 'BRA JOBBET' : 'STERKT JOBBA', 'minutter', 'SETT', done + ' av ' + total),
+    tap(done ? 'LAGRE ØKTEN' : 'LUKK UTEN Å LAGRE', saveSession, 'btn go'),
+    s.setLogs.length > 0 && btn('ANGRE SISTE SETT', () => { s.endTime = null; undo(); }, 'quiet')
+  ] };
 }
 
-// ---------- Flere valg ----------
+// ---------- Ark ----------
+function listRow(title, sub, onclick, mark = '') {
+  return el('button', { type: 'button', className: 'row', onclick },
+    el('span', {}, el('b', { textContent: title }), el('small', { textContent: sub })), el('i', { textContent: mark }));
+}
+const sheetNode = () => document.getElementById('sheet');
+const closeSheet = () => sheetNode().close();
+function openSheetWith(parts) {
+  const sheet = sheetNode();
+  sheet.replaceChildren(...parts.filter(Boolean), btn('LUKK', closeSheet, 'quiet'));
+  if (!sheet.open) sheet.showModal();
+  sheet.scrollTop = 0;
+  sheet.tabIndex = -1;
+  sheet.focus();
+}
+// Flere valg under økten
 function openSheet() {
-  const a = act(), step = steps()[a.pos], sheet = document.getElementById('sheet');
-  const close = () => { sheet.close(); render(); };
-  const choice = (options, current, set) => div('three', ...options.map(([v, t]) =>
-    btn(t, () => { set(current === v ? null : v); save(); close(); openSheet(); }, 'pill ' + (current === v ? 'go' : 'out'))));
+  const a = act(), step = steps()[a.pos];
   const parts = [];
   if (step) {
-    const e = step.e, d = a.draft;
+    const e = step.e;
     parts.push(el('h3', { textContent: e.displayName }));
-    if (e.equipment === 'band')
-      parts.push(div('muted', 'Strikk'), choice([['Lett', 'Lett'], ['Middels', 'Middels'], ['Tung', 'Tung']], d.resistance, v => { d.resistance = v; }));
-    if (e.sideMode === 'unclear')
-      parts.push(div('muted', 'Målet gjelder (huskes for øvelsen)'), choice([['per_side', 'Per side'], ['total', 'Totalt']], db.settings.sideMode[e.id], v => { db.settings.sideMode[e.id] = v; }));
-    parts.push(div('muted', 'Reps igjen i tanken (valgfritt)'), choice([[0, '0'], [1, '1–2'], [3, '3+']], d.rir, v => { d.rir = v; }));
-    parts.push(el('textarea', { placeholder: 'Notat til settet', ariaLabel: 'Notat til settet', rows: 2, value: d.notes, oninput: ev => { d.notes = ev.target.value; save(); } }));
-    parts.push(btn('Hopp over settet', () => { sheet.close(); completeStep('skipped'); }));
+    if (e.sideMode === 'unclear') {
+      const chosen = db.settings.sideMode[e.id];
+      parts.push(div('muted', 'Målet gjelder (huskes for øvelsen)'), div('choice', ...[['per_side', 'PER SIDE'], ['total', 'TOTALT']].map(([v, t]) =>
+        btn(t, () => { db.settings.sideMode[e.id] = chosen === v ? null : v; save(); render(); openSheet(); }, chosen === v ? 'sel' : ''))));
+    }
+    parts.push(listRow('Hopp over settet', 'Går videre uten å registrere', () => { closeSheet(); completeStep('skipped'); }));
   }
-  if (a.session.setLogs.length) parts.push(btn('Angre forrige sett', () => { sheet.close(); undo(); }));
-  if (step) parts.push(btn('Avslutt økten nå', () => { sheet.close(); a.pos = steps().length; a.rest = a.work = null; save(); render(); }));
-  parts.push(btn('Forkast økten', () => { sheet.close(); discard(); }, 'link danger'), btn('Lukk', close, 'pill go'));
-  sheet.replaceChildren(...parts);
-  if (!sheet.open) sheet.showModal();
+  if (a.session.setLogs.length) parts.push(listRow('Angre forrige sett', 'Ett steg tilbake', () => { closeSheet(); undo(); }));
+  if (step) parts.push(listRow('Avslutt økten nå', 'Det du har gjort kan lagres', () => { closeSheet(); a.pos = steps().length; a.rest = a.work = null; save(); render(); }));
+  parts.push(listRow('Forkast økten', 'Sletter settene fra denne økten', () => { closeSheet(); discard(); }));
+  openSheetWith(parts);
+}
+
+// ---------- Mer og ukeplan ----------
+function menu() {
+  const file = el('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: restore });
+  const pick = listRow('Gjenopprett', 'Hent fra fil', () => file.click(), '›');
+  return { tone: 'light', parts: [
+    bar(null, el('h1', { textContent: 'MER' })),
+    div('rows slide',
+      listRow('Historikk', 'Økter og fremgang', () => show('history'), '›'),
+      listRow('Ukeplan', 'Faste treningsdager', () => show('plan'), '›'),
+      listRow('Sikkerhetskopi', 'Eksporter til fil', exportData, '›'),
+      pick, file),
+    div('muted center', 'Alt lagres kun på denne enheten.')
+  ] };
+}
+const TYPES = { main: 'Hovedøkt', m: 'Mobilitet', rest: 'Hvile' };
+const DAY_NAMES = ['Mandag', 'Tirsdag', 'Onsdag', 'Torsdag', 'Fredag', 'Lørdag', 'Søndag'];
+function plan() {
+  return { tone: 'light', parts: [
+    bar(icon('‹', () => show('menu'), 'Tilbake'), el('h1', { textContent: 'UKEPLAN' })),
+    div('muted center', 'Trykk på en dag for å bytte'),
+    div('rows slide', ...DAY_NAMES.map((name, i) => listRow(name, TYPES[db.settings.week[i]], () => {
+      const order = Object.keys(TYPES);
+      setWeekday(db, i, order[(order.indexOf(db.settings.week[i]) + 1) % 3], dayKey(new Date()));
+      save(); render();
+    }, '↻')))
+  ] };
 }
 
 async function exportData() {
@@ -369,24 +398,60 @@ async function exportData() {
   el('a', { href: URL.createObjectURL(file), download: name }).click();
 }
 
-function tabs() {
-  const tab = (id, text) => btn(text, () => { view = id; weekOffset = 0; render(); window.scrollTo(0, 0); }, view === id ? 'on' : '');
-  return el('nav', { className: 'tabs' }, tab('today', 'I dag'), tab('calendar', 'Kalender'), tab('history', 'Historikk'));
+// ---------- Visning og overganger ----------
+const SCREENS = { today, session, calendar, history: historyView, menu, plan };
+const TABS = { today: 'today', calendar: 'calendar', menu: 'menu', history: 'menu', plan: 'menu' };
+let moves = [];
+function show(id) {
+  if (id === 'calendar' && view !== 'calendar') { monthOffset = 0; selectedDay = null; }
+  view = id; render();
 }
-
 function render() {
   const inSession = view === 'session' && act();
-  let parts = inSession ? session() : view === 'calendar' ? calendar() : view === 'history' ? historyView() : today();
-  if (!inSession && view !== 'today' && act())
-    parts.splice(1, 0, btn('Fortsett ' + act().session.routineSnapshot.name, () => { view = 'session'; render(); }, 'pill go'));
-  if (!inSession) parts.push(tabs());
-  document.getElementById('view').replaceChildren(...parts.filter(Boolean));
-  const resting = !!(inSession && act() && act().rest);
-  document.body.classList.toggle('rest', resting);
-  document.querySelector('meta[name="theme-color"]').content = resting ? '#3a2d2c' : '#242a26';
+  if (!inSession && view === 'session') view = 'today';
+  const built = SCREENS[view]();
+  const key = view + (built.key || '');
+  const tabbed = !inSession;
+  const node = div('screen ' + built.tone + (tabbed ? ' tabbed' : ''), ...built.parts.filter(Boolean));
+  const root = document.getElementById('view'), old = current;
+  moves.forEach(m => m.cancel()); moves = [];
+  if (old && old.key === key) {
+    // Samme skjerm: bytt innholdet stille, men la et endret tall rulle
+    old.node.replaceWith(node); current = { key, node }; fit(node);
+    const before = old.node.querySelector('.hero .num'), after = node.querySelector('.hero .num');
+    if (before && after && before.textContent !== after.textContent)
+      rollIn(node.querySelector('.roll'), parseFloat(after.textContent) > parseFloat(before.textContent) ? 1 : -1);
+  } else {
+    root.replaceChildren(...(old ? [old.node, node] : [node]));
+    current = { key, node }; fit(node);
+    if (old) transition(old.node, node);
+  }
+  paint(built.tone, tabbed);
   keepAwake(!!inSession);
 }
+// Flaten blir liggende: gammelt innhold glir opp og ut, fargen skifter, nytt glir inn nedenfra
+function transition(prev, next) {
+  if (!next.animate || still()) return prev.remove();
+  prev.classList.add('under');
+  const move = (n, frames, delay, duration, easing) => moves.push(n.animate(frames, { delay, duration, easing, fill: 'both' }));
+  const parts = screen => ['.nm', '.roll', '.slide', '.info'].map(q => screen.querySelector(q)).filter(Boolean);
+  const shift = (n, y) => n.classList.contains('info') ? 'none' : `translateY(${y}px)`;
+  parts(prev).forEach((n, i) => move(n, [{ transform: 'none', opacity: 1 }, { transform: shift(n, -34), opacity: 0 }], i * 30, 180, 'cubic-bezier(.4,0,1,1)'));
+  move(next, [{ opacity: 0 }, { opacity: 1 }], 150, 280, 'ease-in-out');
+  parts(next).forEach((n, i) => move(n, [{ transform: shift(n, 44), opacity: 0 }, { transform: 'none', opacity: 1 }], 260 + i * 70, 480, 'cubic-bezier(.2,.8,.2,1)'));
+  const mine = moves;
+  setTimeout(() => { prev.remove(); if (mine === moves) { moves.forEach(m => m.cancel()); moves = []; } }, 950);
+}
+function paint(tone, tabbed) {
+  const nav = document.getElementById('nav'), color = tone === 'work' ? '#4a1f2a' : '#fff1d6';
+  nav.hidden = !tabbed;
+  nav.className = tone;
+  nav.querySelectorAll('button').forEach(b => b.classList.toggle('sel', b.dataset.go === TABS[view]));
+  document.documentElement.style.background = color;
+  document.querySelector('meta[name="theme-color"]').content = color;
+}
 
+document.querySelectorAll('#nav button').forEach(b => b.onclick = () => show(b.dataset.go));
 ticker = setInterval(tick, 200);
 requestAnimationFrame(animate);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { tick(); if (view === 'session') keepAwake(true); } });

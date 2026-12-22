@@ -33,13 +33,6 @@ function validBackup(d) {
     (d.skips === undefined || Array.isArray(d.skips));
 }
 
-function openDialog(parts) {
-  const sheet = document.getElementById('sheet');
-  parts.push(btn('Lukk', () => sheet.close(), 'link'));
-  sheet.replaceChildren(...parts);
-  if (!sheet.open) sheet.showModal();
-  sheet.scrollTop = 0;
-}
 const setText = (e, l) => amount(l) + ' ' + unit(e) + (l.side === 'both' ? ' per side' : '') +
   (l.resistance ? ' · ' + l.resistance : '') + (l.rir !== null ? ' · ' + ['0', '1–2', '', '3+'][l.rir] + ' i reserve' : '');
 
@@ -58,14 +51,14 @@ function sessionSheet(s) {
   parts.push(btn('Slett økten', () => {
     if (!confirm('Slette denne økten permanent?')) return;
     db.history = db.history.filter(x => x !== s);
-    save(); document.getElementById('sheet').close(); render();
-  }, 'link danger'));
-  openDialog(parts);
+    save(); closeSheet(); render();
+  }, 'quiet danger'));
+  openSheetWith(parts);
 }
 
 function bars(points, label) {
   const max = Math.max(...points.map(p => p[1]), 1);
-  return div('bars in', ...points.map(([date, value]) => {
+  return div('bars', ...points.map(([date, value]) => {
     const bar = el('i');
     bar.style.height = Math.max(4, value / max * 90) + 'px';
     return div('bar-col', el('span', { textContent: value }), bar, el('small', { textContent: shortDate(label(date)) }));
@@ -73,7 +66,7 @@ function bars(points, label) {
 }
 function exerciseSheet(id) {
   const runs = exerciseRuns(db.history, id), e = runs[0].e;
-  openDialog([
+  openSheetWith([
     el('h3', { textContent: e.displayName }),
     readyToProgress(runs[0]) && div('note', 'Du nådde ' + e.repMax + ' reps i alle sett sist. Vurder mer motstand eller en vanskeligere variant.'),
     div('muted', 'Per økt, totalt antall ' + unit(e)),
@@ -82,12 +75,9 @@ function exerciseSheet(id) {
     bars(weeklyTotals(runs), fromKey),
     ...runs.slice(0, 10).map(r => div('entry', el('b', { textContent: shortDate(r.date) }),
       div('muted', 'Mål: ' + r.e.sets + ' × ' + targetText(r.e)), div('', r.logs.map(l => setText(r.e, l)).join(', '))))
-  ].filter(Boolean));
+  ]);
 }
 
-function listRow(title, sub, onclick) {
-  return el('button', { type: 'button', className: 'day', onclick }, div('grow', el('b', { textContent: title }), div('muted', sub)), div('status', '›'));
-}
 function restore(event) {
   const file = event.target.files[0];
   if (!file) return;
@@ -103,27 +93,24 @@ function restore(event) {
 function historyView() {
   const thisWeek = mondayOf(dayKey(new Date()));
   const week = db.history.filter(s => mondayOf(dayKey(s.date)) === thisWeek);
-  const sets = week.reduce((n, s) => n + s.setLogs.filter(l => l.status === 'done').length, 0);
-  const mode = (id, text) => btn(text, () => { historyMode = id; render(); }, 'pill ' + (historyMode === id ? 'go small-go' : 'out'));
+  const sets = list => list.reduce((n, s) => n + s.setLogs.filter(l => l.status === 'done').length, 0);
+  const mode = (id, text) => btn(text, () => { historyMode = id; render(); }, historyMode === id ? 'sel' : '');
   let list;
   if (historyMode === 'sessions') {
-    list = db.history.map(s => listRow(s.routineSnapshot.name, fmtDate(s.date) + ' · ' + s.setLogs.filter(l => l.status === 'done').length + ' sett', () => sessionSheet(s)));
+    list = db.history.map(s => listRow(s.routineSnapshot.name, fmtDate(s.date) + ' · ' + sets([s]) + ' sett', () => sessionSheet(s), Math.round((s.endTime - s.startTime) / 60000) + ' min'));
   } else {
     const ids = [...new Set(db.history.flatMap(s => s.setLogs.filter(l => l.status === 'done').map(l => l.exerciseId)))];
     list = ids.map(id => {
       const runs = exerciseRuns(db.history, id);
-      return runs.length && listRow(runs[0].e.displayName, 'Sist ' + shortDate(runs[0].date) + ': ' + runs[0].total + ' ' + unit(runs[0].e) + (readyToProgress(runs[0]) ? ' · klar for mer' : ''), () => exerciseSheet(id));
+      return runs.length && listRow(runs[0].e.displayName, 'Sist ' + shortDate(runs[0].date) + (readyToProgress(runs[0]) ? ' · klar for mer' : ''), () => exerciseSheet(id), runs[0].total + (unit(runs[0].e) === 's' ? ' s' : ''));
     }).filter(Boolean);
   }
-  const file = el('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: restore });
-  return [
-    div('center', el('h2', { textContent: 'Historikk' }), div('muted', 'Denne uken: ' + week.length + (week.length === 1 ? ' økt, ' : ' økter, ') + sets + ' sett')),
-    div('two', mode('sessions', 'Økter'), mode('exercises', 'Øvelser')),
-    ...(list.length ? list : [div('muted center empty-note', 'Ingen lagrede økter ennå.')]),
-    div('muted center', 'Alt lagres kun på denne enheten.'),
-    db.history.length > 0 && btn('Eksporter sikkerhetskopi', exportData),
-    el('label', { className: 'pill out file' }, 'Gjenopprett fra fil', file)
-  ];
+  return { tone: 'light', parts: [
+    bar(icon('‹', () => show('menu'), 'Tilbake'), el('h1', { textContent: 'HISTORIKK' })),
+    info('DENNE UKEN', week.length + (week.length === 1 ? ' økt' : ' økter'), 'SETT', String(sets(week))),
+    div('choice', mode('sessions', 'ØKTER'), mode('exercises', 'ØVELSER')),
+    div('rows slide', ...(list.length ? list : [div('muted center empty', 'Ingen lagrede økter ennå.')]))
+  ] };
 }
 
 if (typeof module !== 'undefined') module.exports = { exerciseRuns, readyToProgress, weeklyTotals, validBackup };
