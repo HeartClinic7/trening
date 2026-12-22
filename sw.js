@@ -1,5 +1,5 @@
 // Nett først, hurtiglager som reserve: oppdateringer slår gjennom, og appen virker uten nett
-const CACHE = 'trening-v4';
+const CACHE = 'trening-v5';
 const FILES = ['./', 'index.html', 'style.css', 'program.js', 'plan.js', 'calendar.js', 'history.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))));
