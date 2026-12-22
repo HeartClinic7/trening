@@ -196,29 +196,49 @@ function tick() {
 }
 
 // ---------- Skjermer ----------
+// Tegningen som møter deg på forsiden, per økt
+const COVER = { a: 'push-up', b: 'dead-bug', c: 'mountain-climber', m: 'cat-cow' };
+const picture = name => el('img', { src: 'img/' + name + '.png', alt: '' });
+
 function today() {
   const now = new Date(), key = dayKey(now);
-  const day = weekDays(db, key, key, isFull)[0];
+  const week = weekDays(db, mondayOf(key), key, isFull);
+  const day = week.find(d => d.key === key);
   const next = ROUTINES.find(r => r.id === (day.status === 'planned' ? day.routineId : nextRoutine(db)));
-  const status = { planned: 'Planlagt i dag', done: 'Gjennomført i dag. Neste hovedøkt', partial: 'Delvis gjennomført i dag. Neste hovedøkt',
-    skipped: 'Hoppet over i dag. Neste hovedøkt', optional: 'I dag: mobilitet, hvis du vil. Neste hovedøkt', rest: 'I dag: hvile. Neste hovedøkt' }[day.status];
-  const last = db.history[0];
+  const status = { done: 'Gjennomført i dag. Neste:', partial: 'Delvis gjennomført. Neste:', skipped: 'Hoppet over i dag. Neste:',
+    optional: 'Mobilitetsdag. Neste hovedøkt:', rest: 'Hviledag. Neste økt:' }[day.status];
+  const running = act() && act().session.routineSnapshot;
+  const shown = running ? ROUTINES.find(r => r.id === act().session.routineId) : next;
+  const name = running ? running.name : next.name;
+  const date = fmtDate(now);
+  const dots = div('dots', ...week.map(d => el('i', {
+    className: d.status === 'done' || d.status === 'partial' ? 'done' : d.key === key ? 'now' : '' })));
+  dots.ariaLabel = 'Denne uken: ' + week.filter(d => d.status === 'done' || d.status === 'partial').length + ' dager trent';
+  dots.role = 'img';
   return [
-    div('', el('h1', { textContent: 'I dag' }), div('muted', fmtDate(now))),
-    div('card out',
-      div('muted', status),
-      el('h2', { textContent: next.name }),
-      div('muted', next.subtitle + ' · ca. ' + next.estimatedMinutes + ' min'),
-      btn('Start ' + next.name, () => startSession(next.id), 'pill go')),
-    div('card out',
-      el('h3', { textContent: 'Mobilitet' }),
-      div('muted', 'Valgfri. Velg den korte hvis du er sliten eller støl.'),
-      div('two', btn('Komplett', () => startSession('m')), btn('Kun mobilitet', () => startSession('m', true)))),
-    div('card in',
-      div('muted', 'Velg en annen økt'),
-      div('three', ...ROUTINES.filter(r => !r.optional).map(r => btn(r.name, () => startSession(r.id))))),
-    last && div('muted center', 'Sist: ' + last.routineSnapshot.name + ', ' + fmtDate(last.date))
+    div('hero',
+      div('muted', date[0].toUpperCase() + date.slice(1)),
+      !running && status && div('muted status-line', status),
+      el('h1', { textContent: name, className: 'giant' + (name.length > 7 ? ' long' : '') }),
+      div('muted', shown.subtitle + ' · ' + shown.estimatedMinutes + ' min'),
+      !running && btn('Bytt økt', chooseSheet, 'link')),
+    div('middle', div('figure cover', picture(COVER[shown.id] + (shown.id === 'm' ? '-end' : '-start')))),
+    dots,
+    running ? btn('Fortsett', () => { view = 'session'; render(); }, 'go')
+      : btn('Start', () => startSession(next.id), 'go', 'Start ' + next.name)
   ];
+}
+
+function chooseSheet() {
+  const sheet = document.getElementById('sheet');
+  const start = (id, short) => () => { sheet.close(); startSession(id, short); };
+  sheet.replaceChildren(
+    el('h3', { textContent: 'Velg økt', tabIndex: -1, autofocus: true }),
+    div('three', ...ROUTINES.filter(r => !r.optional).map(r => btn(r.name, start(r.id)))),
+    div('muted', 'Mobilitet. Velg den korte hvis du er sliten eller støl.'),
+    div('two', btn('Komplett', start('m')), btn('Kun mobilitet', start('m', true))),
+    btn('Lukk', () => sheet.close(), 'link'));
+  sheet.showModal();
 }
 
 function head(title) {
@@ -273,7 +293,7 @@ function session() {
   const isTime = e.trackingType === 'duration';
   const side = isTime && sideMode(e) === 'per_side' ? (d.side ? 'side 2 av 2' : 'side 1 av 2') : null;
   const left = a.work ? Math.max(0, Math.ceil((a.work.end - Date.now()) / 1000)) : e.durationSeconds;
-  const count = div('count', el('span', { className: 'big', textContent: isTime ? clock(left) : d.reps }),
+  const count = div(isTime ? 'count time' : 'count', el('span', { className: 'big', textContent: isTime ? clock(left) : d.reps }),
     el('span', { className: 'unit', textContent: isTime ? side || 'tid' : 'repetisjoner' }));
   if (a.work) {
     count.dataset.timer = '';
@@ -298,14 +318,18 @@ function summary() {
   if (!s.endTime) { s.endTime = Date.now(); save(); }
   const done = s.setLogs.filter(l => l.status === 'done').length;
   const total = steps().length;
+  const name = s.routineSnapshot.name;
+  const [title, sub] = !done ? ['Avsluttet', 'Ingen sett registrert']
+    : done < total ? ['Bra jobbet', name + ' · ' + (total - done) + ' sett ikke gjort']
+    : ['Sterkt jobba', name + ' er fullført'];
   return [
-    div('center', el('h1', { textContent: 'Ferdig!' }), div('muted', s.routineSnapshot.name)),
-    div('two',
-      div('card out center', div('stat', clock(Math.round((s.endTime - s.startTime) / 1000))), div('muted', 'varighet')),
-      div('card out center', div('stat', done + '/' + total), div('muted', 'sett fullført'))),
-    total > done && div('muted center', (total - done) + ' sett hoppet over eller ikke gjort'),
-    div('spring'),
-    btn(done ? 'Lagre økten' : 'Lukk uten å lagre', saveSession, 'pill go'),
+    div('hero', el('h2', { textContent: title }), div('muted', sub)),
+    div('middle',
+      done > 0 && div('figure victory', picture('seier')),
+      div('count',
+        el('span', { className: 'big', textContent: Math.max(1, Math.round((s.endTime - s.startTime) / 60000)) }),
+        el('span', { className: 'unit', textContent: 'minutter · ' + (done < total ? done + ' av ' + total : done) + ' sett' }))),
+    btn(done ? 'Lagre økten' : 'Lukk uten å lagre', saveSession, 'go'),
     s.setLogs.length > 0 && btn('Angre siste sett', () => { s.endTime = null; undo(); }, 'link')
   ];
 }
@@ -346,20 +370,20 @@ async function exportData() {
 }
 
 function tabs() {
-  const tab = (id, text) => btn(text, () => { view = id; weekOffset = 0; render(); window.scrollTo(0, 0); }, view === id ? 'out' : '');
-  return el('nav', { className: 'tabs in' }, tab('today', 'I dag'), tab('calendar', 'Kalender'), tab('history', 'Historikk'));
+  const tab = (id, text) => btn(text, () => { view = id; weekOffset = 0; render(); window.scrollTo(0, 0); }, view === id ? 'on' : '');
+  return el('nav', { className: 'tabs' }, tab('today', 'I dag'), tab('calendar', 'Kalender'), tab('history', 'Historikk'));
 }
 
 function render() {
   const inSession = view === 'session' && act();
   let parts = inSession ? session() : view === 'calendar' ? calendar() : view === 'history' ? historyView() : today();
-  if (!inSession && act())
+  if (!inSession && view !== 'today' && act())
     parts.splice(1, 0, btn('Fortsett ' + act().session.routineSnapshot.name, () => { view = 'session'; render(); }, 'pill go'));
   if (!inSession) parts.push(tabs());
   document.getElementById('view').replaceChildren(...parts.filter(Boolean));
   const resting = !!(inSession && act() && act().rest);
   document.body.classList.toggle('rest', resting);
-  document.querySelector('meta[name="theme-color"]').content = resting ? '#4a2420' : '#241b18';
+  document.querySelector('meta[name="theme-color"]').content = resting ? '#3a2d2c' : '#242a26';
   keepAwake(!!inSession);
 }
 

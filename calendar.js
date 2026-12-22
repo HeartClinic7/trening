@@ -29,7 +29,6 @@ function calendar() {
         div('date ' + (d.key === todayKey ? 'go-dot' : 'in'), el('b', { textContent: fromKey(d.key).getDate() }), el('span', { textContent: DAYS[i] })),
         div('grow', el('b', { textContent: dayTitle(d) })),
         div('status', STATUS[d.status]));
-      if (d.status !== 'rest' && d.status !== 'empty') row.classList.add('out');
       return row;
     }),
     weekOffset !== 0 && btn('Til denne uken', () => move(0), 'link')

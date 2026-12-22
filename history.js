@@ -86,7 +86,7 @@ function exerciseSheet(id) {
 }
 
 function listRow(title, sub, onclick) {
-  return el('button', { type: 'button', className: 'day out', onclick }, div('grow', el('b', { textContent: title }), div('muted', sub)), div('status', '›'));
+  return el('button', { type: 'button', className: 'day', onclick }, div('grow', el('b', { textContent: title }), div('muted', sub)), div('status', '›'));
 }
 function restore(event) {
   const file = event.target.files[0];
@@ -119,7 +119,7 @@ function historyView() {
   return [
     div('center', el('h2', { textContent: 'Historikk' }), div('muted', 'Denne uken: ' + week.length + (week.length === 1 ? ' økt, ' : ' økter, ') + sets + ' sett')),
     div('two', mode('sessions', 'Økter'), mode('exercises', 'Øvelser')),
-    ...(list.length ? list : [div('card in center', 'Ingen lagrede økter ennå.')]),
+    ...(list.length ? list : [div('muted center empty-note', 'Ingen lagrede økter ennå.')]),
     div('muted center', 'Alt lagres kun på denne enheten.'),
     db.history.length > 0 && btn('Eksporter sikkerhetskopi', exportData),
     el('label', { className: 'pill out file' }, 'Gjenopprett fra fil', file)
