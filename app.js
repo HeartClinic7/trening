@@ -1,5 +1,7 @@
 const KEY = 'trening-v1';
-const R = 102, C = 2 * Math.PI * R;
+// Øvelser med tegninger. 'still' har bare én stilling.
+const FIGURES = { squat: 'squat', 'pause-squat': 'squat', 'push-up': 'push-up', 'row-band': 'row-band', 'mountain-climber': 'mountain-climber',
+  'glute-bridge': 'glute-bridge', plank: 'still:plank', 'hammer-curl': 'hammer-curl', 'tricep-extension': 'tricep-extension', 'dead-bug': 'dead-bug', 'cat-cow': 'cat-cow' };
 let db = prepare(load(), dayKey(new Date()));
 let view = db.active ? 'session' : 'today';
 let ticker = null, audio = null, wake = null;
@@ -152,30 +154,31 @@ async function keepAwake(on) {
   } catch (e) { wake = null; }
 }
 
-// ---------- Ring ----------
-function ring(frac, big, small) {
-  const box = div('ring out');
-  const ticks = [0, 90, 180, 270].map(a => `<line class="tick" x1="${116 + 80}" y1="116" x2="${116 + 87}" y2="116" transform="rotate(${a} 116 116)"/>`).join('');
-  box.innerHTML = `<div class="well in"></div><svg viewBox="0 0 232 232" aria-hidden="true"><defs><linearGradient id="glow" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff9a6a"/><stop offset="1" stop-color="#ff5f2e"/></linearGradient></defs>
-  ${ticks}<circle cx="116" cy="116" r="${R}" class="track"/><circle cx="116" cy="116" r="${R}" class="bar"/><circle cx="${116 + R}" cy="116" r="7" class="head"/></svg>
-  <div class="dome out"><span class="big"></span><span class="small"></span></div>`;
-  box.querySelector('.big').textContent = big;
-  box.querySelector('.small').textContent = small;
-  setRing(box, frac);
+// ---------- Figur og nedtelling ----------
+function figure(e, small) {
+  let name = FIGURES[e.id];
+  if (!name) return null;
+  const still = name.startsWith('still:');
+  name = name.replace('still:', '');
+  const img = (pose, cls) => el('img', { src: 'img/' + name + '-' + pose + '.png', alt: '', className: cls });
+  const box = div('figure' + (small ? ' small' : ''), ...(still ? [img('end', '')] : [img('start', 'from'), img('end', 'to')]));
+  // Holder takten når skjermen tegnes på nytt
+  box.style.setProperty('--phase', -(performance.now() % 3600) + 'ms');
   return box;
 }
-function setRing(box, frac) {
-  const f = Math.max(0, Math.min(1, frac));
-  const bar = box.querySelector('.bar'), dot = box.querySelector('.head');
-  bar.style.strokeDasharray = f * C + ' ' + C;
-  bar.style.opacity = dot.style.opacity = f ? 1 : 0;
-  dot.setAttribute('transform', 'rotate(' + f * 360 + ' 116 116)');
+function breath(frac, big, small) {
+  const box = div('breath', div('disc'), el('span', { className: 'big', textContent: big }), el('span', { className: 'unit', textContent: small }));
+  setLeft(box, frac);
+  return box;
 }
-// Buen tegnes for hver skjermoppdatering, så nedtellingen glir jevnt
+function setLeft(box, frac) {
+  box.style.setProperty('--left', Math.max(0, Math.min(1, frac)));
+}
+// Sirkelen og streken oppdateres for hver skjermoppdatering, så de beveger seg jevnt
 function animate() {
   const a = act(), t = a && (a.rest || a.work);
-  const box = t && document.querySelector('.ring');
-  if (box) setRing(box, (t.end - Date.now()) / 1000 / t.total);
+  const box = t && document.querySelector('[data-timer]');
+  if (box) setLeft(box, (t.end - Date.now()) / 1000 / t.total);
   requestAnimationFrame(animate);
 }
 function tick() {
@@ -188,7 +191,7 @@ function tick() {
     if (a.rest) endRest(); else endWork(true);
     return;
   }
-  const big = document.querySelector('.ring .big');
+  const big = document.querySelector('[data-timer] .big');
   if (big) big.textContent = clock(left);
 }
 
@@ -218,20 +221,19 @@ function today() {
   ];
 }
 
-function head(title, sub) {
+function head(title) {
   return div('top',
-    btn('‹', () => { view = 'today'; render(); }, 'round out', 'Til forsiden'),
-    div('center', div('', title), div('muted', sub)),
-    btn('⋯', openSheet, 'round out', 'Flere valg'));
+    btn('✕', () => { view = 'today'; render(); }, 'plain', 'Til forsiden'),
+    div('muted', title),
+    btn('⋯', openSheet, 'plain', 'Flere valg'));
 }
-function dots(done, total) {
-  return div('dots', ...Array.from({ length: total }, (_, i) => el('i', { className: i < done ? 'on' : '' })));
+function progress(done, total) {
+  const bar = el('i');
+  bar.style.width = done / total * 100 + '%';
+  return div('progress', bar);
 }
-function nextCard(step) {
-  return div('card in row', div('', div('muted', 'Neste'), step ? step.e.displayName : 'Ferdig'), div('muted', step ? targetText(step.e) : ''));
-}
-function stepper(label, value, change) {
-  return div('step in', btn('−', () => change(-1), 'round out', 'Mindre ' + label), el('b', { textContent: value }), btn('+', () => change(1), 'round out', 'Mer ' + label));
+function adjust(less, more, lessText, moreText, what) {
+  return div('adjust', btn(lessText, less, 'circle', 'Mindre ' + what), btn(moreText, more, 'circle', 'Mer ' + what));
 }
 
 function session() {
@@ -240,51 +242,54 @@ function session() {
   const all = steps(), step = all[a.pos], name = a.session.routineSnapshot.name;
   if (!step) return summary();
   const e = step.e, d = a.draft;
-  const where = step.circuit
-    ? `Runde ${step.roundIndex + 1} av ${step.rounds} · øvelse ${step.pos + 1} av ${step.count}`
-    : `Øvelse ${step.pos + 1} av ${step.count} · sett ${step.setIndex + 1} av ${e.sets}`;
 
   if (a.rest) {
     const left = Math.ceil((a.rest.end - Date.now()) / 1000);
+    const circle = breath((a.rest.end - Date.now()) / 1000 / a.rest.total, clock(left), 'av ' + a.rest.total + ' s');
+    circle.dataset.timer = '';
     return [
-      head(name, 'Pause'), dots(a.pos, all.length),
-      div('panel out',
-        div('center', el('h2', { textContent: 'Pust ut' }), div('muted', a.rest.after + ' lagret')),
-        ring((a.rest.end - Date.now()) / 1000 / a.rest.total, clock(left), 'av ' + a.rest.total + ' s'),
-        div('two', btn('−10 s', () => addRest(-10)), btn('+10 s', () => addRest(10)))),
-      div('spring'), nextCard(step),
-      btn('Hopp over pausen', endRest, 'pill go')
+      head('Pause'), progress(a.pos, all.length),
+      div('title', el('h2', { textContent: 'Pust ut' }), div('muted', a.rest.after + ' lagret')),
+      div('middle', circle),
+      div('next', figure(e, true), div('', div('muted', 'Neste'), el('b', { textContent: e.displayName }), div('muted', targetText(e)))),
+      adjust(() => addRest(-10), () => addRest(10), '−10', '+10', 'pause'),
+      btn('Videre', endRest, 'go')
     ];
   }
 
+  const where = step.circuit
+    ? `${name} · runde ${step.roundIndex + 1} av ${step.rounds}`
+    : `${name} · sett ${step.setIndex + 1} av ${e.sets}`;
   const prev = previous(e.id, step.setIndex);
-  const prevText = !prev ? 'Første gang' : 'Sist: ' + (e.trackingType === 'duration' ? prev.actualDurationSeconds + ' s' : prev.actualReps + ' reps') + (prev.resistance ? ' · ' + prev.resistance : '');
+  const last = !prev ? 'Første gang' : 'Sist ' + (e.trackingType === 'duration' ? prev.actualDurationSeconds + ' s' : prev.actualReps) + (prev.resistance ? ' · ' + prev.resistance : '');
   const parts = [
-    head(name, where), dots(a.pos, all.length),
-    div('center',
+    head(where), progress(a.pos, all.length),
+    div('title',
       el('h2', { textContent: e.displayName }),
-      div('muted', prevText),
+      div('muted', last + ' · mål ' + targetText(e) + (e.targetOrigin === 'suggested' ? ' (forslag)' : '')),
       e.instructions && div('note', e.instructions))
   ];
-  if (e.trackingType === 'duration') {
-    const side = sideMode(e) === 'per_side' ? (d.side ? ' · side 2 av 2' : ' · side 1 av 2') : '';
-    const left = a.work ? Math.max(0, Math.ceil((a.work.end - Date.now()) / 1000)) : e.durationSeconds;
-    const f = a.work ? (a.work.end - Date.now()) / 1000 / a.work.total : 1;
-    parts.push(ring(f, clock(left), 'mål ' + e.durationSeconds + ' s' + side));
-  } else {
-    const f = d.reps / e.repMax;
-    parts.push(ring(f, d.reps, 'mål ' + targetText(e)),
-      stepper('repetisjoner', d.reps + ' reps', n => { d.reps = Math.max(0, d.reps + n); save(); render(); }));
+  const art = figure(e);
+  const isTime = e.trackingType === 'duration';
+  const side = isTime && sideMode(e) === 'per_side' ? (d.side ? 'side 2 av 2' : 'side 1 av 2') : null;
+  const left = a.work ? Math.max(0, Math.ceil((a.work.end - Date.now()) / 1000)) : e.durationSeconds;
+  const count = div('count', el('span', { className: 'big', textContent: isTime ? clock(left) : d.reps }),
+    el('span', { className: 'unit', textContent: isTime ? side || 'tid' : 'repetisjoner' }));
+  if (a.work) {
+    count.dataset.timer = '';
+    count.append(div('workbar', el('i')));
+    setLeft(count, (a.work.end - Date.now()) / 1000 / a.work.total);
   }
-  if (e.targetOrigin === 'suggested') parts.push(div('muted center', 'Målet er et forslag'));
+  parts.push(div('middle', art, count));
   if (sideMode(e) === 'unclear') parts.push(btn('Per side eller totalt? Velg', openSheet, 'link'));
   if (e.equipment === 'band') parts.push(btn('Strikk: ' + (d.resistance || 'ikke valgt'), openSheet, 'link'));
-  parts.push(div('panel out', ...parts.splice(2).filter(Boolean)));
-  parts.push(div('spring'), nextCard(all[a.pos + 1]));
-  if (e.trackingType === 'duration')
-    parts.push(a.work ? btn('Ferdig nå', () => endWork(false), 'pill go') : btn('Start ' + e.durationSeconds + ' s', startWork, 'pill go'));
-  else
-    parts.push(btn('Ferdig med settet', () => { beepReady(); completeStep('done'); }, 'pill go'));
+  if (isTime) {
+    parts.push(a.work ? btn('Ferdig nå', () => endWork(false), 'go') : btn('Start ' + e.durationSeconds + ' s', startWork, 'go'));
+  } else {
+    const change = n => () => { d.reps = Math.max(0, d.reps + n); save(); render(); };
+    parts.push(adjust(change(-1), change(1), '−', '+', 'repetisjoner'),
+      btn('Ferdig', () => { beepReady(); completeStep('done'); }, 'go'));
+  }
   return parts;
 }
 
@@ -352,6 +357,9 @@ function render() {
     parts.splice(1, 0, btn('Fortsett ' + act().session.routineSnapshot.name, () => { view = 'session'; render(); }, 'pill go'));
   if (!inSession) parts.push(tabs());
   document.getElementById('view').replaceChildren(...parts.filter(Boolean));
+  const resting = !!(inSession && act() && act().rest);
+  document.body.classList.toggle('rest', resting);
+  document.querySelector('meta[name="theme-color"]').content = resting ? '#4a2420' : '#241b18';
   keepAwake(!!inSession);
 }
 
